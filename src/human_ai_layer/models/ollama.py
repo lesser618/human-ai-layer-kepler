@@ -5,10 +5,16 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from ..protocol import ModelRequest, ModelResponse
 from .base import ModelCapabilities, ModelDriver, ModelError
+
+
+def _is_loopback_url(url: str) -> bool:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1"}
 
 
 class OllamaDriver(ModelDriver):
@@ -26,7 +32,7 @@ class OllamaDriver(ModelDriver):
         return ModelCapabilities(
             name="ollama",
             default_model=self.model,
-            is_local=True,
+            is_local=_is_loopback_url(self.host),
             supports_streaming=True,
             supports_vision=False,
             supports_tools=True,
@@ -84,7 +90,7 @@ class OllamaDriver(ModelDriver):
             driver="ollama",
             model=str(raw.get("model") or self.model),
             latency_ms=latency_ms,
-            is_local=True,
+            is_local=_is_loopback_url(self.host),
             confidence=0.72,
             usage=usage,
             raw=raw,

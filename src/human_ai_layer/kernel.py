@@ -159,6 +159,12 @@ class CognitiveKernel:
 
     def _apply_event_locked(self, event: AmbientEvent) -> None:
         payload: dict[str, Any] = event.payload
+        if event.kind == "clipboard":
+            self._clipboard_hash = str(payload.get("sha256", ""))
+            self._clipboard_preview = str(payload.get("preview", event.summary))[:160]
+            return
+        if event.privacy == PrivacyTier.LOCAL_ONLY:
+            return
         if event.kind == "window":
             self._active_window = str(payload.get("title") or event.summary)
             pid = payload.get("pid")
@@ -177,9 +183,6 @@ class CognitiveKernel:
                 self._recent_files.remove(path)
             self._recent_files.insert(0, path)
             self._recent_files = self._recent_files[:12]
-        elif event.kind == "clipboard":
-            self._clipboard_hash = str(payload.get("sha256", ""))
-            self._clipboard_preview = str(payload.get("preview", event.summary))[:160]
 
     def _estimate_load_locked(self) -> float:
         # Simple domain-agnostic proxy: active input + bursty recent events => higher load
@@ -213,6 +216,12 @@ class CognitiveKernel:
         """Return recent ring events and the current rolling summary under lock."""
         with self._lock:
             return self.ring.recent(max_events), self._rolling_summary
+
+    def clear_volatile(self) -> None:
+        """Clear volatile ring buffer and clipboard preview under lock."""
+        with self._lock:
+            self.ring.clear()
+            self._clipboard_preview = ""
 
     def update_rolling_summary(
         self, summary: str, max_chars: int = 320
@@ -295,6 +304,8 @@ class CommonGroundCompactor:
         if event.kind == "clipboard":
             digest = str(event.payload.get("sha256") or "redacted")
             return f"- [{event.source}/clipboard] clipboard updated ({digest})"
+        if event.privacy == PrivacyTier.LOCAL_ONLY:
+            return f"- [{event.source}/{event.kind}] local-only activity ({event.event_id})"
         return f"- [{event.source}/{event.kind}] {event.summary}"
 
     def _build_request(self, events: list[AmbientEvent], prior_summary: str) -> ModelRequest:
@@ -334,6 +345,8 @@ class CommonGroundCompactor:
     def compact_once(self, *, force: bool = False) -> str | None:
         """Condense recent ring events into CommonGround using a local-only model."""
         with self._compact_lock:
+            if self._stop.is_set():
+                return None
             events, prior_summary = self.kernel.ring_state(self.max_events)
             if len(events) < self.min_events:
                 return None
@@ -345,6 +358,8 @@ class CommonGroundCompactor:
                 response = self._invoke_local(request)
             except ModelError as exc:
                 _LOG.debug("compaction skipped: %s", exc)
+                return None
+            if self._stop.is_set():
                 return None
             text = response.text.strip()
             if not text:
@@ -372,9 +387,11 @@ class CommonGroundCompactor:
         )
         self._thread.start()
 
-    def stop(self) -> None:
-        """Signal the background compactor thread to stop and join briefly."""
+    def stop(self, timeout: float | None = None) -> None:
+        """Signal the background compactor thread to stop and join."""
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
+            wait_s = timeout if timeout is not None else min(5.0, self.timeout_s + 0.5)
+            self._thread.join(timeout=max(0.1, wait_s))
+            if not self._thread.is_alive():
+                self._thread = None

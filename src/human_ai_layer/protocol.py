@@ -106,6 +106,28 @@ class CommonGroundSnapshot:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+    def without_local_only(self) -> CommonGroundSnapshot:
+        """Return a snapshot copy stripped of volatile LOCAL_ONLY events and clipboard preview."""
+        safe_events = tuple(
+            ev
+            for ev in self.recent_events
+            if ev.get("privacy") != PrivacyTier.LOCAL_ONLY.value
+        )
+        return CommonGroundSnapshot(
+            active_window=self.active_window,
+            active_pid=self.active_pid,
+            idle_ms=self.idle_ms,
+            power_source=self.power_source,
+            battery_pct=self.battery_pct,
+            recent_files=self.recent_files,
+            clipboard_hash=self.clipboard_hash,
+            clipboard_preview="",
+            cognitive_load=self.cognitive_load,
+            rolling_summary=self.rolling_summary,
+            recent_events=safe_events,
+            updated_at=self.updated_at,
+        )
+
     def _visible_events(
         self, max_events: int, include_local_only: bool
     ) -> list[dict[str, Any]]:

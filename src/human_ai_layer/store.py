@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from .protocol import AmbientEvent, CommonGroundSnapshot
+from .protocol import AmbientEvent, CommonGroundSnapshot, PrivacyTier
 
 
 class CommonGroundStore:
@@ -55,6 +55,8 @@ class CommonGroundStore:
             conn.commit()
 
     def record_event(self, event: AmbientEvent) -> None:
+        if event.privacy == PrivacyTier.LOCAL_ONLY:
+            return
         with closing(self._connect()) as conn:
             conn.execute(
                 """
@@ -101,6 +103,7 @@ class CommonGroundStore:
         return out
 
     def save_snapshot(self, snapshot: CommonGroundSnapshot) -> None:
+        persisted = snapshot.without_local_only()
         with closing(self._connect()) as conn:
             conn.execute(
                 """
@@ -109,8 +112,8 @@ class CommonGroundStore:
                 """,
                 (
                     "latest_snapshot",
-                    json.dumps(snapshot.to_dict(), ensure_ascii=False),
-                    snapshot.updated_at,
+                    json.dumps(persisted.to_dict(), ensure_ascii=False),
+                    persisted.updated_at,
                 ),
             )
             conn.commit()

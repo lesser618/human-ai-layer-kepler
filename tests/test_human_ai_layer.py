@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 from pathlib import Path
 import sys
@@ -80,6 +81,63 @@ class _CountingMockDriver(MockModelDriver):
 
     def generate(self, request: ModelRequest) -> ModelResponse:
         self.calls += 1
+        return super().generate(request)
+
+
+class _EchoLocalDriver(ModelDriver):
+    def __init__(self) -> None:
+        self.last_request: ModelRequest | None = None
+
+    def capabilities(self) -> ModelCapabilities:
+        return ModelCapabilities(name="echo_local", default_model="echo-v1", is_local=True)
+
+    def is_available(self) -> bool:
+        return True
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        self.last_request = request
+        return ModelResponse(
+            text=request.prompt,
+            driver="echo_local",
+            model="echo-v1",
+            latency_ms=0.5,
+            is_local=True,
+            confidence=0.85,
+        )
+
+
+class _StopDuringGenerateDriver(ModelDriver):
+    def __init__(self, on_generate: Callable[[], None]) -> None:
+        self._on_generate = on_generate
+
+    def capabilities(self) -> ModelCapabilities:
+        return ModelCapabilities(name="stop_hook", default_model="hook-v1", is_local=True)
+
+    def is_available(self) -> bool:
+        return True
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        self._on_generate()
+        return ModelResponse(
+            text="Late post-stop summary.",
+            driver="stop_hook",
+            model="hook-v1",
+            latency_ms=0.5,
+            is_local=True,
+            confidence=0.80,
+        )
+
+
+class _RemoteOllamaDriver(OllamaDriver):
+    def __init__(self, host: str = "https://ollama.example.com") -> None:
+        super().__init__(host=host)
+        self.called = False
+
+    def is_available(self) -> bool:
+        return True
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        self.called = True
         return super().generate(request)
 
 
@@ -382,6 +440,114 @@ class TestCommonGroundCompactor(unittest.TestCase):
         self.assertEqual(mock.calls, 2)
         assert mock.last_request is not None
         self.assertIn("Prior summary:", mock.last_request.prompt)
+
+    def test_non_clipboard_local_only_events_never_launder_into_cloud_prompt(self) -> None:
+        echo = _EchoLocalDriver()
+        router = ModelRouter(drivers=[echo], order=("echo_local",))
+        kernel = CognitiveKernel(router=router)
+        kernel.ingest(
+            AmbientEvent(
+                source="vault",
+                kind="note",
+                summary="Project Phoenix private acquisition",
+                privacy=PrivacyTier.LOCAL_ONLY,
+            )
+        )
+        kernel.ingest(
+            AmbientEvent(
+                source="ide",
+                kind="window",
+                summary="Editor - protocol.py",
+                privacy=PrivacyTier.CLOUD_REDACTED,
+            )
+        )
+        compactor = CommonGroundCompactor(kernel=kernel, router=router)
+        summary = compactor.compact_once()
+        self.assertIsNotNone(summary)
+        assert echo.last_request is not None
+        self.assertNotIn("Project Phoenix private acquisition", echo.last_request.prompt)
+        self.assertNotIn("Project Phoenix private acquisition", kernel.snapshot().rolling_summary)
+
+        encoded = IntentCodec().encode(
+            IntentSignal(prompt="Next?", privacy=PrivacyTier.CLOUD_REDACTED),
+            kernel.snapshot(),
+        )
+        self.assertIn("Editor - protocol.py", encoded.prompt)
+        self.assertNotIn("Project Phoenix private acquisition", encoded.prompt)
+
+    def test_compactor_never_persists_local_only_events_or_clipboard_preview_to_sqlite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = CommonGroundStore(Path(tmp) / "cg.db")
+            mock = MockModelDriver(reply_text="Working on store.py.")
+            router = ModelRouter(drivers=[mock], order=("mock",))
+            kernel = CognitiveKernel(router=router, store=store)
+            kernel.ingest(
+                AmbientEvent(
+                    source="windows_desktop",
+                    kind="clipboard",
+                    summary="clipboard updated (feedface)",
+                    payload={"sha256": "feedface", "preview": "secret_clip_ram_only"},
+                    privacy=PrivacyTier.LOCAL_ONLY,
+                )
+            )
+            kernel.ingest(
+                AmbientEvent(
+                    source="vault",
+                    kind="note",
+                    summary="local_vault_note",
+                    privacy=PrivacyTier.LOCAL_ONLY,
+                )
+            )
+            kernel.ingest(
+                AmbientEvent(
+                    source="ide",
+                    kind="window",
+                    summary="Editor - store.py",
+                    privacy=PrivacyTier.CLOUD_REDACTED,
+                )
+            )
+            compactor = CommonGroundCompactor(kernel=kernel, router=router)
+            self.assertEqual(compactor.compact_once(), "Working on store.py.")
+
+            persisted = store.load_snapshot()
+            self.assertIsNotNone(persisted)
+            assert persisted is not None
+            self.assertEqual(persisted.get("rolling_summary"), "Working on store.py.")
+            self.assertEqual(persisted.get("clipboard_preview"), "")
+            for ev in persisted.get("recent_events", []):
+                self.assertNotEqual(ev.get("privacy"), PrivacyTier.LOCAL_ONLY.value)
+                self.assertNotIn("local_vault_note", str(ev))
+                self.assertNotIn("secret_clip_ram_only", str(ev))
+            for ev in store.recent_events():
+                self.assertNotEqual(ev.get("privacy"), PrivacyTier.LOCAL_ONLY.value)
+
+    def test_compactor_aborts_post_stop_in_flight_compaction(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = CommonGroundStore(Path(tmp) / "cg.db")
+            holder: dict[str, CommonGroundCompactor] = {}
+            driver = _StopDuringGenerateDriver(lambda: holder["c"]._stop.set())
+            router = ModelRouter(drivers=[driver], order=("stop_hook",))
+            kernel = CognitiveKernel(router=router, store=store)
+            compactor = CommonGroundCompactor(kernel=kernel, router=router)
+            holder["c"] = compactor
+
+            kernel.ingest(AmbientEvent(source="ide", kind="window", summary="Editor - main.py"))
+            self.assertIsNone(compactor.compact_once())
+            self.assertEqual(kernel.snapshot().rolling_summary, "")
+            persisted = store.load_snapshot()
+            self.assertIsNotNone(persisted)
+            assert persisted is not None
+            self.assertEqual(persisted.get("rolling_summary"), "")
+
+    def test_remote_ollama_host_is_marked_non_local_and_blocked_by_compactor(self) -> None:
+        remote_ollama = _RemoteOllamaDriver(host="https://ollama.example.com")
+        self.assertFalse(remote_ollama.capabilities().is_local)
+        router = ModelRouter(drivers=[remote_ollama], order=("ollama",))
+        kernel = CognitiveKernel(router=router)
+        kernel.ingest(AmbientEvent(source="ide", kind="window", summary="Editor - app.py"))
+        compactor = CommonGroundCompactor(kernel=kernel, router=router)
+        self.assertIsNone(compactor.compact_once())
+        self.assertFalse(remote_ollama.called)
 
 
 if __name__ == "__main__":
