@@ -99,13 +99,30 @@ class CommonGroundSnapshot:
     clipboard_hash: str = ""
     clipboard_preview: str = ""
     cognitive_load: float = 0.5
+    rolling_summary: str = ""
     recent_events: tuple[dict[str, Any], ...] = ()
     updated_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
-    def to_context_block(self, max_events: int = 8) -> str:
+    def _visible_events(
+        self, max_events: int, include_local_only: bool
+    ) -> list[dict[str, Any]]:
+        if max_events <= 0:
+            return []
+        if include_local_only:
+            return list(self.recent_events[-max_events:])
+        filtered = [
+            ev
+            for ev in self.recent_events
+            if ev.get("privacy") != PrivacyTier.LOCAL_ONLY.value
+        ]
+        return filtered[-max_events:]
+
+    def to_context_block(
+        self, max_events: int = 8, *, include_local_only: bool = True
+    ) -> str:
         """Compact, model-agnostic context summary for prompt expansion."""
         lines = [
             f"active_window={self.active_window or 'unknown'}",
@@ -114,13 +131,16 @@ class CommonGroundSnapshot:
             + (f" ({self.battery_pct}%)" if self.battery_pct is not None else ""),
             f"cognitive_load={self.cognitive_load:.2f}",
         ]
+        if self.rolling_summary:
+            lines.append(f"rolling_summary={self.rolling_summary}")
         if self.recent_files:
             lines.append("recent_files=" + ", ".join(self.recent_files[:6]))
-        if self.clipboard_preview:
+        if include_local_only and self.clipboard_preview:
             lines.append(f"clipboard={self.clipboard_preview}")
-        if self.recent_events:
+        visible = self._visible_events(max_events, include_local_only)
+        if visible:
             lines.append("recent_events:")
-            for ev in self.recent_events[-max_events:]:
+            for ev in visible:
                 lines.append(f"- [{ev.get('source')}/{ev.get('kind')}] {ev.get('summary')}")
         return "\n".join(lines)
 

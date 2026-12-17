@@ -51,6 +51,8 @@ class AppConfig:
     openai_compat_model: str = ""
     model_order: tuple[str, ...] = ("ollama", "gemini", "openai_compat")
     default_privacy: PrivacyTier = PrivacyTier.CLOUD_REDACTED
+    compact_seconds: float = 30.0
+    enable_compactor: bool = True
     os_name: str = field(default_factory=platform.system)
     machine_arch: str = field(default_factory=platform.machine)
 
@@ -103,4 +105,6 @@ class AppConfig:
             openai_compat_model=os.environ.get("OPENAI_COMPAT_MODEL", "").strip(),
             model_order=model_order or ("ollama", "gemini", "openai_compat"),
             default_privacy=default_privacy,
+            compact_seconds=max(0.05, float(os.environ.get("HAL_COMPACT_SECONDS", "30.0"))),
+            enable_compactor=_env_bool("HAL_ENABLE_COMPACTOR", True),
         )

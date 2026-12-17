@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 import urllib.request
 
@@ -18,9 +19,15 @@ from human_ai_layer.ambient.filesystem import FilesystemWatchAdapter
 from human_ai_layer.ambient.system import SystemTelemetryAdapter
 from human_ai_layer.config import AppConfig
 from human_ai_layer.daemon import HalDaemon
-from human_ai_layer.kernel import AttentionScheduler, CognitiveKernel
+from human_ai_layer.kernel import (
+    AttentionScheduler,
+    CognitiveKernel,
+    CommonGroundCompactor,
+    IntentCodec,
+)
 from human_ai_layer.models.base import ModelCapabilities, ModelDriver, ModelError
 from human_ai_layer.models.mock import MockModelDriver
+from human_ai_layer.models.ollama import OllamaDriver
 from human_ai_layer.models.router import ModelRouter
 from human_ai_layer.privacy import is_blocked_window, redact_text, sanitize_event
 from human_ai_layer.protocol import (
@@ -56,6 +63,24 @@ class _FakeCloudDriver(ModelDriver):
             is_local=False,
             confidence=0.88,
         )
+
+
+class _OfflineOllamaDriver(OllamaDriver):
+    def is_available(self) -> bool:
+        return False
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        raise ModelError("Ollama offline")
+
+
+class _CountingMockDriver(MockModelDriver):
+    def __init__(self, reply_text: str = "Mock response ready.", confidence: float = 0.78) -> None:
+        super().__init__(reply_text=reply_text, confidence=confidence)
+        self.calls = 0
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        self.calls += 1
+        return super().generate(request)
 
 
 class TestPrivacyAndRedaction(unittest.TestCase):
@@ -198,6 +223,165 @@ class TestDaemonHTTP(unittest.TestCase):
                     self.assertEqual(intent_resp["summary"], "Kernel online.")
             finally:
                 daemon.stop()
+
+
+class TestCommonGroundCompactor(unittest.TestCase):
+    def test_compactor_condenses_ring_locally_and_updates_get_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(
+                host="127.0.0.1",
+                port=0,
+                poll_seconds=10.0,
+                compact_seconds=0.05,
+                data_dir=Path(tmp),
+            )
+            cloud = _FakeCloudDriver()
+            mock = MockModelDriver(reply_text="Editing kernel.py on AC power.")
+            router = ModelRouter(drivers=[cloud, mock], order=("cloud_fake", "mock"))
+            daemon = HalDaemon(config=cfg, router=router)
+            host, port = daemon.start_background()
+            try:
+                base = f"http://{host}:{port}"
+                for payload in (
+                    {
+                        "source": "windows_desktop",
+                        "kind": "window",
+                        "summary": "Editor - kernel.py",
+                        "payload": {"title": "Editor - kernel.py", "pid": 4242},
+                    },
+                    {
+                        "source": "filesystem",
+                        "kind": "file_change",
+                        "summary": "modified kernel.py",
+                        "payload": {"path": "src/human_ai_layer/kernel.py"},
+                    },
+                ):
+                    req = urllib.request.Request(
+                        f"{base}/event",
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=3.0) as resp:
+                        self.assertEqual(resp.status, 201)
+
+                state: dict[str, object] = {}
+                persisted: dict[str, object] | None = None
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    with urllib.request.urlopen(f"{base}/state", timeout=3.0) as resp:
+                        state = json.loads(resp.read().decode("utf-8"))
+                    persisted = daemon.store.load_snapshot()
+                    has_event = (
+                        mock.last_request is not None
+                        and "Editor - kernel.py" in mock.last_request.prompt
+                    )
+                    if (
+                        state.get("rolling_summary")
+                        and has_event
+                        and persisted is not None
+                        and persisted.get("rolling_summary")
+                    ):
+                        break
+                    time.sleep(0.03)
+
+                self.assertEqual(state.get("rolling_summary"), "Editing kernel.py on AC power.")
+                self.assertFalse(cloud.called)
+                self.assertIsNotNone(mock.last_request)
+                assert mock.last_request is not None
+                self.assertEqual(mock.last_request.privacy, PrivacyTier.LOCAL_ONLY)
+                self.assertIn("Editor - kernel.py", mock.last_request.prompt)
+                persisted = daemon.store.load_snapshot()
+                self.assertIsNotNone(persisted)
+                assert persisted is not None
+                self.assertEqual(persisted.get("rolling_summary"), "Editing kernel.py on AC power.")
+            finally:
+                daemon.stop()
+
+    def test_compactor_never_invokes_cloud_when_ollama_offline(self) -> None:
+        offline_ollama = _OfflineOllamaDriver()
+        cloud = _FakeCloudDriver()
+        router = ModelRouter(drivers=[offline_ollama, cloud], order=("ollama", "cloud_fake"))
+        kernel = CognitiveKernel(router=router)
+        kernel.ingest(
+            AmbientEvent(
+                source="windows_desktop",
+                kind="window",
+                summary="Terminal - pytest",
+                payload={"title": "Terminal - pytest"},
+            )
+        )
+        kernel.ingest(
+            AmbientEvent(
+                source="windows_desktop",
+                kind="clipboard",
+                summary="clipboard updated (abc12345)",
+                payload={"sha256": "abc12345", "preview": "secret_clip_text"},
+                privacy=PrivacyTier.LOCAL_ONLY,
+            )
+        )
+        compactor = CommonGroundCompactor(kernel=kernel, router=router)
+        self.assertIsNone(compactor.compact_once())
+        self.assertFalse(cloud.called)
+        self.assertEqual(kernel.snapshot().rolling_summary, "")
+
+    def test_compactor_excludes_clipboard_previews_and_blocks_direct_cloud_driver(self) -> None:
+        mock = MockModelDriver(reply_text="Running unittest in Terminal.")
+        router = ModelRouter(drivers=[mock], order=("mock",))
+        kernel = CognitiveKernel(router=router)
+        kernel.ingest(
+            AmbientEvent(
+                source="windows_desktop",
+                kind="clipboard",
+                summary="clipboard updated (deadbeef)",
+                payload={"sha256": "deadbeef", "preview": "private_clipboard_snippet"},
+                privacy=PrivacyTier.LOCAL_ONLY,
+            )
+        )
+        kernel.ingest(
+            AmbientEvent(
+                source="windows_desktop",
+                kind="window",
+                summary="Terminal - unittest",
+            )
+        )
+        compactor = CommonGroundCompactor(kernel=kernel, router=router)
+        self.assertEqual(compactor.compact_once(), "Running unittest in Terminal.")
+        self.assertIsNotNone(mock.last_request)
+        assert mock.last_request is not None
+        self.assertNotIn("private_clipboard_snippet", mock.last_request.prompt)
+
+        encoded = IntentCodec().encode(
+            IntentSignal(prompt="Next step?", privacy=PrivacyTier.CLOUD_REDACTED),
+            kernel.snapshot(),
+        )
+        self.assertIn("rolling_summary=Running unittest in Terminal.", encoded.prompt)
+        self.assertNotIn("private_clipboard_snippet", encoded.prompt)
+
+        cloud = _FakeCloudDriver()
+        direct = CommonGroundCompactor(kernel=kernel, driver=cloud)
+        self.assertIsNone(direct.compact_once(force=True))
+        self.assertFalse(cloud.called)
+
+    def test_compactor_skips_unchanged_ring_and_rolls_forward_on_new_event(self) -> None:
+        mock = _CountingMockDriver(reply_text="Working on issue 2.")
+        router = ModelRouter(drivers=[mock], order=("mock",))
+        kernel = CognitiveKernel(router=router)
+        compactor = CommonGroundCompactor(kernel=kernel, router=router)
+
+        kernel.ingest(AmbientEvent(source="cli", kind="window", summary="Editor - main"))
+        self.assertEqual(compactor.compact_once(), "Working on issue 2.")
+        self.assertEqual(mock.calls, 1)
+
+        self.assertEqual(compactor.compact_once(), "Working on issue 2.")
+        self.assertEqual(mock.calls, 1)
+
+        mock.reply_text = "Tests updated."
+        kernel.ingest(AmbientEvent(source="cli", kind="file_change", summary="edited tests"))
+        self.assertEqual(compactor.compact_once(), "Tests updated.")
+        self.assertEqual(mock.calls, 2)
+        assert mock.last_request is not None
+        self.assertIn("Prior summary:", mock.last_request.prompt)
 
 
 if __name__ == "__main__":

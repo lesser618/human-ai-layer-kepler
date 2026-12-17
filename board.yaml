@@ -30,11 +30,6 @@ columns:
         owner: "kepler-builder"
         shape: "feature_slice"
         threat_model: "Never display redacted clipboard contents on lock-screen notifications."
-      - id: 2
-        title: "Local Ollama background CommonGround summarizer (periodic state compaction)"
-        owner: "kepler-builder"
-        shape: "local_ai_worker"
-        threat_model: "Strictly PrivacyTier.LOCAL_ONLY; never routes raw ambient buffer to cloud."
       - id: 3
         title: "Audio/microphone voice-activity & push-to-talk Northbound AmbientAdapter"
         owner: "kepler-builder"
@@ -45,7 +40,12 @@ columns:
     items: []
 
   - name: review
-    items: []
+    items:
+      - id: 2
+        title: "Local Ollama background CommonGround summarizer (periodic state compaction)"
+        owner: "kepler-builder"
+        shape: "local_ai_worker"
+        threat_model: "Strictly PrivacyTier.LOCAL_ONLY; never routes raw ambient buffer to cloud."
 
   - name: done
     items:

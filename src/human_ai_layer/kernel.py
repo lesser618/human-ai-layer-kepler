@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Any
 
+from .models.base import ModelDriver, ModelError
 from .models.router import ModelRouter
-from .privacy import VolatileRingBuffer, sanitize_event
+from .privacy import VolatileRingBuffer, redact_text, sanitize_event
 from .protocol import (
     AgencyLevel,
     AmbientEvent,
@@ -20,6 +22,8 @@ from .protocol import (
     PrivacyTier,
 )
 from .store import CommonGroundStore
+
+_LOG = logging.getLogger(__name__)
 
 _AGENCY_ORDER: tuple[AgencyLevel, ...] = (
     AgencyLevel.INFORM,
@@ -64,7 +68,11 @@ class IntentCodec:
     )
 
     def encode(self, signal: IntentSignal, snapshot: CommonGroundSnapshot) -> ModelRequest:
-        context_block = snapshot.to_context_block(max_events=8)
+        include_local = signal.privacy == PrivacyTier.LOCAL_ONLY
+        context_block = snapshot.to_context_block(
+            max_events=8,
+            include_local_only=include_local,
+        )
         expanded = (
             f"### Ambient CommonGround\n{context_block}\n\n"
             f"### Human Intent ({signal.surface})\n{signal.prompt.strip()}"
@@ -130,6 +138,7 @@ class CognitiveKernel:
         self._recent_files: list[str] = []
         self._clipboard_hash = ""
         self._clipboard_preview = ""
+        self._rolling_summary = ""
         self._updated_at = time.time()
 
     def ingest(self, raw_event: AmbientEvent) -> AmbientEvent | None:
@@ -143,10 +152,9 @@ class CognitiveKernel:
             self._updated_at = event.timestamp
             self._apply_event_locked(event)
             snap = self._snapshot_locked()
-
-        if self.store is not None and event.privacy != PrivacyTier.LOCAL_ONLY:
-            self.store.record_event(event)
-            self.store.save_snapshot(snap)
+            if self.store is not None and event.privacy != PrivacyTier.LOCAL_ONLY:
+                self.store.record_event(event)
+                self.store.save_snapshot(snap)
         return event
 
     def _apply_event_locked(self, event: AmbientEvent) -> None:
@@ -192,6 +200,7 @@ class CognitiveKernel:
             clipboard_hash=self._clipboard_hash,
             clipboard_preview=self._clipboard_preview,
             cognitive_load=self._estimate_load_locked(),
+            rolling_summary=self._rolling_summary,
             recent_events=tuple(recent),
             updated_at=self._updated_at,
         )
@@ -199,6 +208,25 @@ class CognitiveKernel:
     def snapshot(self) -> CommonGroundSnapshot:
         with self._lock:
             return self._snapshot_locked()
+
+    def ring_state(self, max_events: int = 24) -> tuple[list[AmbientEvent], str]:
+        """Return recent ring events and the current rolling summary under lock."""
+        with self._lock:
+            return self.ring.recent(max_events), self._rolling_summary
+
+    def update_rolling_summary(
+        self, summary: str, max_chars: int = 320
+    ) -> CommonGroundSnapshot:
+        """Sanitize and persist a compacted rolling summary into CommonGround."""
+        condensed = self.codec.decode_summary(summary, max_chars=max_chars)
+        clean = redact_text(condensed, max_chars=max_chars)
+        with self._lock:
+            self._rolling_summary = clean
+            self._updated_at = time.time()
+            snap = self._snapshot_locked()
+            if self.store is not None:
+                self.store.save_snapshot(snap)
+        return snap
 
     def handle_intent(self, signal: IntentSignal) -> CognitiveDelta:
         snap = self.snapshot()
@@ -224,3 +252,129 @@ class CognitiveKernel:
             privacy=signal.privacy,
             rationale=rationale,
         )
+
+
+class CommonGroundCompactor:
+    """Periodically condenses VolatileRingBuffer events using a strictly local ModelDriver."""
+
+    SYSTEM_PROMPT = (
+        "Condense the human's recent local ambient activity into 1-2 concise sentences. "
+        "Preserve active focus, recent files or tools, and key state changes. "
+        "Omit secrets and do not invent unobserved facts."
+    )
+
+    def __init__(
+        self,
+        kernel: CognitiveKernel,
+        router: ModelRouter | None = None,
+        *,
+        driver: ModelDriver | None = None,
+        interval_s: float = 30.0,
+        min_events: int = 1,
+        max_events: int = 24,
+        preferred_driver: str | None = "ollama",
+        max_summary_chars: int = 320,
+        timeout_s: float = 15.0,
+    ) -> None:
+        self.kernel = kernel
+        self._router = router
+        self._driver = driver
+        self.interval_s = max(0.05, float(interval_s))
+        self.min_events = max(1, int(min_events))
+        self.max_events = max(1, int(max_events))
+        self.preferred_driver = preferred_driver
+        self.max_summary_chars = max(80, int(max_summary_chars))
+        self.timeout_s = max(1.0, float(timeout_s))
+        self._compact_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._last_event_id = ""
+
+    @staticmethod
+    def _format_event_line(event: AmbientEvent) -> str:
+        if event.kind == "clipboard":
+            digest = str(event.payload.get("sha256") or "redacted")
+            return f"- [{event.source}/clipboard] clipboard updated ({digest})"
+        return f"- [{event.source}/{event.kind}] {event.summary}"
+
+    def _build_request(self, events: list[AmbientEvent], prior_summary: str) -> ModelRequest:
+        parts: list[str] = []
+        if prior_summary:
+            parts.append(f"Prior summary: {prior_summary}")
+        parts.append("Recent ambient events:")
+        parts.extend(self._format_event_line(ev) for ev in events)
+        return ModelRequest(
+            prompt="\n".join(parts),
+            system=self.SYSTEM_PROMPT,
+            privacy=PrivacyTier.LOCAL_ONLY,
+            preferred_driver=self.preferred_driver,
+            max_tokens=160,
+            temperature=0.1,
+            timeout_s=self.timeout_s,
+            metadata={"task": "common_ground_compaction", "event_count": len(events)},
+        )
+
+    def _invoke_local(self, request: ModelRequest) -> ModelResponse:
+        if request.privacy != PrivacyTier.LOCAL_ONLY:
+            raise ModelError("CommonGroundCompactor requires PrivacyTier.LOCAL_ONLY.")
+        if self._driver is not None:
+            caps = self._driver.capabilities()
+            if not caps.is_local:
+                raise ModelError(f"Blocked non-local driver '{caps.name}' for compaction.")
+            if not self._driver.is_available():
+                raise ModelError(f"Local driver '{caps.name}' unavailable.")
+            response = self._driver.generate(request)
+        else:
+            router = self._router if self._router is not None else self.kernel.router
+            response = router.generate(request)
+        if not response.is_local:
+            raise ModelError(f"Blocked non-local response from '{response.driver}'.")
+        return response
+
+    def compact_once(self, *, force: bool = False) -> str | None:
+        """Condense recent ring events into CommonGround using a local-only model."""
+        with self._compact_lock:
+            events, prior_summary = self.kernel.ring_state(self.max_events)
+            if len(events) < self.min_events:
+                return None
+            latest_id = events[-1].event_id
+            if not force and latest_id == self._last_event_id:
+                return prior_summary or None
+            request = self._build_request(events, prior_summary)
+            try:
+                response = self._invoke_local(request)
+            except ModelError as exc:
+                _LOG.debug("compaction skipped: %s", exc)
+                return None
+            text = response.text.strip()
+            if not text:
+                return None
+            snap = self.kernel.update_rolling_summary(text, max_chars=self.max_summary_chars)
+            self._last_event_id = latest_id
+            return snap.rolling_summary
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.interval_s):
+            try:
+                self.compact_once()
+            except Exception as exc:
+                _LOG.debug("compactor loop error: %s", exc)
+
+    def start(self) -> None:
+        """Start periodic background compaction thread if not already running."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._loop,
+            name="hal-common-ground-compactor",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Signal the background compactor thread to stop and join briefly."""
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None

@@ -142,38 +142,45 @@
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/kernel.py:32",
+      "provenance": "src/human_ai_layer/kernel.py:36",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/kernel.py",
       "target": "py:src/human_ai_layer/kernel.py::_clamp_agency"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/kernel.py:40",
+      "provenance": "src/human_ai_layer/kernel.py:44",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/kernel.py",
       "target": "py:src/human_ai_layer/kernel.py::AttentionScheduler"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/kernel.py:57",
+      "provenance": "src/human_ai_layer/kernel.py:61",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/kernel.py",
       "target": "py:src/human_ai_layer/kernel.py::IntentCodec"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/kernel.py:94",
+      "provenance": "src/human_ai_layer/kernel.py:102",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/kernel.py",
       "target": "py:src/human_ai_layer/kernel.py::AgencyGate"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/kernel.py:109",
+      "provenance": "src/human_ai_layer/kernel.py:117",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/kernel.py",
       "target": "py:src/human_ai_layer/kernel.py::CognitiveKernel"
+    },
+    {
+      "confidence": "EXTRACTED",
+      "provenance": "src/human_ai_layer/kernel.py:257",
+      "relation": "DEFINES",
+      "source": "py:src/human_ai_layer/kernel.py",
+      "target": "py:src/human_ai_layer/kernel.py::CommonGroundCompactor"
     },
     {
       "confidence": "EXTRACTED",
@@ -324,21 +331,21 @@
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/protocol.py:129",
+      "provenance": "src/human_ai_layer/protocol.py:149",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/protocol.py",
       "target": "py:src/human_ai_layer/protocol.py::ModelRequest"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/protocol.py:143",
+      "provenance": "src/human_ai_layer/protocol.py:163",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/protocol.py",
       "target": "py:src/human_ai_layer/protocol.py::ModelResponse"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "src/human_ai_layer/protocol.py:157",
+      "provenance": "src/human_ai_layer/protocol.py:177",
       "relation": "DEFINES",
       "source": "py:src/human_ai_layer/protocol.py",
       "target": "py:src/human_ai_layer/protocol.py::CognitiveDelta"
@@ -352,45 +359,66 @@
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "tests/test_human_ai_layer.py:38",
+      "provenance": "tests/test_human_ai_layer.py:45",
       "relation": "DEFINES",
       "source": "py:tests/test_human_ai_layer.py",
       "target": "py:tests/test_human_ai_layer.py::_FakeCloudDriver"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "tests/test_human_ai_layer.py:61",
+      "provenance": "tests/test_human_ai_layer.py:68",
+      "relation": "DEFINES",
+      "source": "py:tests/test_human_ai_layer.py",
+      "target": "py:tests/test_human_ai_layer.py::_OfflineOllamaDriver"
+    },
+    {
+      "confidence": "EXTRACTED",
+      "provenance": "tests/test_human_ai_layer.py:76",
+      "relation": "DEFINES",
+      "source": "py:tests/test_human_ai_layer.py",
+      "target": "py:tests/test_human_ai_layer.py::_CountingMockDriver"
+    },
+    {
+      "confidence": "EXTRACTED",
+      "provenance": "tests/test_human_ai_layer.py:86",
       "relation": "DEFINES",
       "source": "py:tests/test_human_ai_layer.py",
       "target": "py:tests/test_human_ai_layer.py::TestPrivacyAndRedaction"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "tests/test_human_ai_layer.py:80",
+      "provenance": "tests/test_human_ai_layer.py:105",
       "relation": "DEFINES",
       "source": "py:tests/test_human_ai_layer.py",
       "target": "py:tests/test_human_ai_layer.py::TestModelRouter"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "tests/test_human_ai_layer.py:99",
+      "provenance": "tests/test_human_ai_layer.py:124",
       "relation": "DEFINES",
       "source": "py:tests/test_human_ai_layer.py",
       "target": "py:tests/test_human_ai_layer.py::TestKernelAndAttention"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "tests/test_human_ai_layer.py:138",
+      "provenance": "tests/test_human_ai_layer.py:163",
       "relation": "DEFINES",
       "source": "py:tests/test_human_ai_layer.py",
       "target": "py:tests/test_human_ai_layer.py::TestAmbientAdapters"
     },
     {
       "confidence": "EXTRACTED",
-      "provenance": "tests/test_human_ai_layer.py:163",
+      "provenance": "tests/test_human_ai_layer.py:188",
       "relation": "DEFINES",
       "source": "py:tests/test_human_ai_layer.py",
       "target": "py:tests/test_human_ai_layer.py::TestDaemonHTTP"
+    },
+    {
+      "confidence": "EXTRACTED",
+      "provenance": "tests/test_human_ai_layer.py:228",
+      "relation": "DEFINES",
+      "source": "py:tests/test_human_ai_layer.py",
+      "target": "py:tests/test_human_ai_layer.py::TestCommonGroundCompactor"
     },
     {
       "confidence": "EXTRACTED",
@@ -1848,36 +1876,43 @@
       "file": "src/human_ai_layer/kernel.py",
       "id": "py:src/human_ai_layer/kernel.py::_clamp_agency",
       "kind": "function",
-      "line": 32,
+      "line": 36,
       "name": "_clamp_agency"
     },
     {
       "file": "src/human_ai_layer/kernel.py",
       "id": "py:src/human_ai_layer/kernel.py::AttentionScheduler",
       "kind": "class",
-      "line": 40,
+      "line": 44,
       "name": "AttentionScheduler"
     },
     {
       "file": "src/human_ai_layer/kernel.py",
       "id": "py:src/human_ai_layer/kernel.py::IntentCodec",
       "kind": "class",
-      "line": 57,
+      "line": 61,
       "name": "IntentCodec"
     },
     {
       "file": "src/human_ai_layer/kernel.py",
       "id": "py:src/human_ai_layer/kernel.py::AgencyGate",
       "kind": "class",
-      "line": 94,
+      "line": 102,
       "name": "AgencyGate"
     },
     {
       "file": "src/human_ai_layer/kernel.py",
       "id": "py:src/human_ai_layer/kernel.py::CognitiveKernel",
       "kind": "class",
-      "line": 109,
+      "line": 117,
       "name": "CognitiveKernel"
+    },
+    {
+      "file": "src/human_ai_layer/kernel.py",
+      "id": "py:src/human_ai_layer/kernel.py::CommonGroundCompactor",
+      "kind": "class",
+      "line": 257,
+      "name": "CommonGroundCompactor"
     },
     {
       "file": "src/human_ai_layer/models/__init__.py",
@@ -2093,21 +2128,21 @@
       "file": "src/human_ai_layer/protocol.py",
       "id": "py:src/human_ai_layer/protocol.py::ModelRequest",
       "kind": "class",
-      "line": 129,
+      "line": 149,
       "name": "ModelRequest"
     },
     {
       "file": "src/human_ai_layer/protocol.py",
       "id": "py:src/human_ai_layer/protocol.py::ModelResponse",
       "kind": "class",
-      "line": 143,
+      "line": 163,
       "name": "ModelResponse"
     },
     {
       "file": "src/human_ai_layer/protocol.py",
       "id": "py:src/human_ai_layer/protocol.py::CognitiveDelta",
       "kind": "class",
-      "line": 157,
+      "line": 177,
       "name": "CognitiveDelta"
     },
     {
@@ -2135,43 +2170,64 @@
       "file": "tests/test_human_ai_layer.py",
       "id": "py:tests/test_human_ai_layer.py::_FakeCloudDriver",
       "kind": "class",
-      "line": 38,
+      "line": 45,
       "name": "_FakeCloudDriver"
+    },
+    {
+      "file": "tests/test_human_ai_layer.py",
+      "id": "py:tests/test_human_ai_layer.py::_OfflineOllamaDriver",
+      "kind": "class",
+      "line": 68,
+      "name": "_OfflineOllamaDriver"
+    },
+    {
+      "file": "tests/test_human_ai_layer.py",
+      "id": "py:tests/test_human_ai_layer.py::_CountingMockDriver",
+      "kind": "class",
+      "line": 76,
+      "name": "_CountingMockDriver"
     },
     {
       "file": "tests/test_human_ai_layer.py",
       "id": "py:tests/test_human_ai_layer.py::TestPrivacyAndRedaction",
       "kind": "class",
-      "line": 61,
+      "line": 86,
       "name": "TestPrivacyAndRedaction"
     },
     {
       "file": "tests/test_human_ai_layer.py",
       "id": "py:tests/test_human_ai_layer.py::TestModelRouter",
       "kind": "class",
-      "line": 80,
+      "line": 105,
       "name": "TestModelRouter"
     },
     {
       "file": "tests/test_human_ai_layer.py",
       "id": "py:tests/test_human_ai_layer.py::TestKernelAndAttention",
       "kind": "class",
-      "line": 99,
+      "line": 124,
       "name": "TestKernelAndAttention"
     },
     {
       "file": "tests/test_human_ai_layer.py",
       "id": "py:tests/test_human_ai_layer.py::TestAmbientAdapters",
       "kind": "class",
-      "line": 138,
+      "line": 163,
       "name": "TestAmbientAdapters"
     },
     {
       "file": "tests/test_human_ai_layer.py",
       "id": "py:tests/test_human_ai_layer.py::TestDaemonHTTP",
       "kind": "class",
-      "line": 163,
+      "line": 188,
       "name": "TestDaemonHTTP"
+    },
+    {
+      "file": "tests/test_human_ai_layer.py",
+      "id": "py:tests/test_human_ai_layer.py::TestCommonGroundCompactor",
+      "kind": "class",
+      "line": 228,
+      "name": "TestCommonGroundCompactor"
     },
     {
       "file": "tools/devstack/ci_gate.py",
@@ -3413,21 +3469,21 @@
       "name": "ARCHITECTURE.md"
     }
   ],
-  "repo_name": "human-ai-layer",
+  "repo_name": "issue-2-local-compactor",
   "schema_version": "graphify-pcos.v1.0",
   "stats": {
     "confidence": {
-      "EXTRACTED": 209,
+      "EXTRACTED": 213,
       "INFERRED": 22
     },
-    "edge_count": 231,
+    "edge_count": 235,
     "kinds": {
-      "class": 58,
+      "class": 62,
       "doc": 17,
       "function": 151,
       "python_module": 30
     },
-    "node_count": 256,
+    "node_count": 260,
     "top_hubs": [
       {
         "id": "md:AGENTS.md",
@@ -3441,7 +3497,7 @@
         "in_degree": 3,
         "kind": "python_module",
         "name": "kernel",
-        "out_degree": 5
+        "out_degree": 6
       },
       {
         "id": "py:tools/devstack/dev_stack_gates.py",
@@ -3490,7 +3546,7 @@
         "in_degree": 1,
         "kind": "python_module",
         "name": "test_human_ai_layer",
-        "out_degree": 6
+        "out_degree": 9
       },
       {
         "id": "py:src/human_ai_layer/models/base.py",

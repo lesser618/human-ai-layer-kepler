@@ -1,23 +1,23 @@
-# GRAPH_REPORT — human-ai-layer
+# GRAPH_REPORT — issue-2-local-compactor
 
 - **Schema Version:** `graphify-pcos.v1.0`
 - **Graphify Engine:** `0.1.0-pcos-stdlib`
-- **Nodes:** `256` | **Edges:** `231`
-- **Confidence Breakdown:** `{"EXTRACTED": 209, "INFERRED": 22}`
+- **Nodes:** `260` | **Edges:** `235`
+- **Confidence Breakdown:** `{"EXTRACTED": 213, "INFERRED": 22}`
 
 ## Top Structural Hubs (Highest Fan-In)
 
 | Module / Doc | Kind | Fan-In | Fan-Out |
 | :--- | :--- | ---: | ---: |
 | `md:AGENTS.md` | `doc` | 5 | 1 |
-| `py:src/human_ai_layer/kernel.py` | `python_module` | 3 | 5 |
+| `py:src/human_ai_layer/kernel.py` | `python_module` | 3 | 6 |
 | `py:tools/devstack/dev_stack_gates.py` | `python_module` | 2 | 22 |
 | `py:src/human_ai_layer/protocol.py` | `python_module` | 2 | 9 |
 | `py:src/human_ai_layer/models/router.py` | `python_module` | 2 | 1 |
 | `py:tools/devstack/dev_stack_unslop.py` | `python_module` | 1 | 49 |
 | `py:tools/devstack/graphify_repo_map.py` | `python_module` | 1 | 21 |
 | `py:tools/devstack/kepler_worktree_ctl.py` | `python_module` | 1 | 13 |
-| `py:tests/test_human_ai_layer.py` | `python_module` | 1 | 6 |
+| `py:tests/test_human_ai_layer.py` | `python_module` | 1 | 9 |
 | `py:src/human_ai_layer/models/base.py` | `python_module` | 1 | 3 |
 | `md:KEPLER_HANDOFF.md` | `doc` | 1 | 2 |
 | `py:src/human_ai_layer/daemon.py` | `python_module` | 1 | 1 |
